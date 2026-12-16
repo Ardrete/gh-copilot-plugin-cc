@@ -7,13 +7,12 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readJsonFile } from "./fs.mjs";
 import { binaryAvailable, terminateProcessTree } from "./process.mjs";
-
-/** @type {string} Default model passed to `copilot --model`. */
-const DEFAULT_MODEL = "gpt-5.4";
+import { resolveSettings } from "./settings.mjs";
 
 /** @type {string} Prompt used when resuming without explicit user text. */
 const DEFAULT_CONTINUE_PROMPT =
@@ -60,8 +59,8 @@ export function getCopilotAvailability(cwd) {
  *   1. COPILOT_GITHUB_TOKEN / GH_TOKEN / GITHUB_TOKEN env vars
  *   2. OAuth token from the system keychain (macOS Keychain, Windows
  *      Credential Manager, Linux libsecret) under service "copilot-cli"
- *   3. GitHub CLI (`gh auth token`) fallback
- *   4. copilot_tokens in ~/.copilot/config.json (plaintext fallback)
+ *   3. copilot_tokens in ~/.copilot/config.json (plaintext fallback)
+ *   4. GitHub CLI (`gh auth token`) fallback
  *
  * We mirror that order here so auth is detected regardless of storage method.
  */
@@ -73,8 +72,8 @@ export function getCopilotLoginStatus(cwd) {
 
   const configPath = path.join(os.homedir(), ".copilot", "config.json");
   const config = safeReadJson(configPath);
-  const users = config?.logged_in_users ?? [];
-  const login = users[0]?.login ?? "unknown";
+  const users = config?.loggedInUsers ?? config?.logged_in_users ?? [];
+  const login = users[0]?.login ?? config?.lastLoggedInUser?.login ?? "unknown";
 
   // 1. Environment variables
   const envToken =
@@ -94,7 +93,13 @@ export function getCopilotLoginStatus(cwd) {
     };
   }
 
-  // 3. GitHub CLI fallback
+  // 3. Plaintext tokens in config.json (before gh: `gh auth token` reads gh's own keychain entry)
+  const tokens = config?.copilot_tokens ?? {};
+  if (Object.keys(tokens).length > 0 && users.length > 0) {
+    return { available: true, loggedIn: true, detail: `authenticated as ${login}` };
+  }
+
+  // 4. GitHub CLI fallback
   if (hasGhCliToken()) {
     const ghLogin = users.length > 0 ? login : getGhCliLogin();
     return {
@@ -102,12 +107,6 @@ export function getCopilotLoginStatus(cwd) {
       loggedIn: true,
       detail: `authenticated as ${ghLogin} (gh cli)`
     };
-  }
-
-  // 4. Plaintext tokens in config.json
-  const tokens = config?.copilot_tokens ?? {};
-  if (Object.keys(tokens).length > 0 && users.length > 0) {
-    return { available: true, loggedIn: true, detail: `authenticated as ${login}` };
   }
 
   return { available: true, loggedIn: false, detail: "not authenticated — run `copilot login`" };
@@ -145,11 +144,15 @@ export function getSessionRuntimeStatus(env = process.env) {
 function buildCopilotArgs(prompt, options = {}) {
   const args = ["-p", prompt, "--output-format", "json", "--silent", "--no-ask-user"];
 
-  const model = options.model ?? DEFAULT_MODEL;
-  args.push("--model", model);
+  const { model, effort } = resolveSettings({
+    flagModel: options.model,
+    flagEffort: options.effort,
+    defaultEffort: options.defaultEffort
+  });
+  args.push("--model", model.value);
 
-  if (options.effort) {
-    args.push("--effort", options.effort);
+  if (effort.value) {
+    args.push("--effort", effort.value);
   }
 
   if (options.sandbox === "workspace-write" || options.allowAllTools) {
@@ -185,6 +188,28 @@ function parseJsonlLine(line) {
 }
 
 /**
+ * In `--autopilot` runs the answer travels in the `task_complete` tool call's
+ * `summary`; the assistant message text is empty.
+ */
+function taskCompleteSummary(toolRequests) {
+  for (const request of toolRequests ?? []) {
+    if (request?.name !== "task_complete") {
+      continue;
+    }
+    let args = request.arguments;
+    if (typeof args === "string") {
+      try {
+        args = JSON.parse(args);
+      } catch {
+        return "";
+      }
+    }
+    return typeof args?.summary === "string" ? args.summary.trim() : "";
+  }
+  return "";
+}
+
+/**
  * Parse JSONL stdout from a `copilot -p` invocation.
  *
  * Extracts the last `assistant.message` content as the final message,
@@ -198,6 +223,7 @@ export function parseCopilotJsonlOutput(stdout) {
   const reasoningSummary = [];
   const toolExecutions = [];
   let lastAssistantContent = "";
+  let completionSummary = "";
 
   for (const line of lines) {
     const event = parseJsonlLine(line);
@@ -211,6 +237,7 @@ export function parseCopilotJsonlOutput(stdout) {
         if (content) {
           lastAssistantContent = content;
         }
+        completionSummary = taskCompleteSummary(event.data?.toolRequests) || completionSummary;
         break;
       }
       case EVENT_ASSISTANT_MESSAGE_DELTA:
@@ -231,7 +258,7 @@ export function parseCopilotJsonlOutput(stdout) {
     }
   }
 
-  finalMessage = lastAssistantContent;
+  finalMessage = completionSummary || lastAssistantContent;
 
   return {
     finalMessage,
@@ -426,10 +453,12 @@ export function interruptCopilotProcess(pid) {
 
 /**
  * Check macOS Keychain for a copilot-cli credential.
+ * Existence only: `-w` would read the secret, and the `security` binary is not on the
+ * entry's access list, so macOS prompts for the password on every check.
  */
 function hasKeychainToken() {
   try {
-    execFileSync("security", ["find-generic-password", "-s", "copilot-cli", "-w"], {
+    execFileSync("security", ["find-generic-password", "-s", "copilot-cli"], {
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 3000
     });
@@ -468,9 +497,10 @@ function getGhCliLogin() {
   }
 }
 
+// ~/.copilot/config.json starts with `//` comment lines, which JSON.parse rejects.
 function safeReadJson(filePath) {
   try {
-    return readJsonFile(filePath);
+    return JSON.parse(fs.readFileSync(filePath, "utf8").replace(/^\s*\/\/.*$/gm, ""));
   } catch {
     return null;
   }

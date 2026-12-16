@@ -1,6 +1,6 @@
 ---
 description: Check whether the local Copilot CLI is ready and optionally toggle the stop-time review gate
-argument-hint: '[--enable-review-gate|--disable-review-gate]'
+argument-hint: '[--enable-review-gate|--disable-review-gate] [--model <model>|--clear-model] [--effort <low|medium|high|xhigh>|--clear-effort] [--gate-model <model>|--clear-gate-model] [--gate-effort <low|medium|high|xhigh>|--clear-gate-effort]'
 allowed-tools: Bash(node:*), AskUserQuestion
 ---
 

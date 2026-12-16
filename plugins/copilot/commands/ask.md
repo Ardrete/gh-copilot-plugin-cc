@@ -1,6 +1,6 @@
 ---
 description: Ask Copilot a one-shot question and return the answer verbatim
-argument-hint: '<question or instruction>'
+argument-hint: '[--model <model>] [--effort <low|medium|high|xhigh>] <question or instruction>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

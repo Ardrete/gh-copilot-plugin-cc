@@ -49,7 +49,7 @@ test("adversarial review command uses AskUserQuestion and background Bash while 
   assert.match(source, /```bash/);
   assert.match(source, /```typescript/);
   assert.match(source, /adversarial-review "\$ARGUMENTS"/);
-  assert.match(source, /\[--scope auto\|working-tree\|branch\] \[focus \.\.\.\]/);
+  assert.match(source, /\[--scope auto\|working-tree\|branch\] \[--model <model>\] \[--effort [^\]]+\] \[focus \.\.\.\]'/);
   assert.match(source, /run_in_background:\s*true/);
   assert.match(source, /command:\s*`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/copilot-companion\.mjs" adversarial-review "\$ARGUMENTS"`/);
   assert.match(source, /description:\s*"Copilot adversarial review"/);
@@ -196,7 +196,8 @@ test("setup command points users to copilot CLI docs and copilot login", () => {
   const setup = read("commands/setup.md");
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
 
-  assert.match(setup, /argument-hint:\s*'\[--enable-review-gate\|--disable-review-gate\]'/);
+  assert.match(setup, /argument-hint:\s*'\[--enable-review-gate\|--disable-review-gate\] \[--model <model>\|--clear-model\]/);
+  assert.match(setup, /\[--gate-model <model>\|--clear-gate-model\] \[--gate-effort <low\|medium\|high\|xhigh>\|--clear-gate-effort\]'/);
   assert.match(setup, /AskUserQuestion/);
   assert.match(setup, /Copilot CLI is a standalone binary, not an npm package/i);
   assert.match(setup, /copilot-companion\.mjs" setup --json \$ARGUMENTS/);

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { getCopilotLoginStatus } from "./lib/copilot.mjs";
 import { loadPromptTemplate, interpolateTemplate } from "./lib/prompts.mjs";
+import { resolveGateSettings } from "./lib/settings.mjs";
 import { getConfig, listJobs } from "./lib/state.mjs";
 import { sortJobsNewestFirst } from "./lib/job-control.mjs";
 import { SESSION_ID_ENV } from "./lib/tracked-jobs.mjs";
@@ -102,7 +103,9 @@ function runStopReview(cwd, input = {}) {
     ...process.env,
     ...(input.session_id ? { [SESSION_ID_ENV]: input.session_id } : {})
   };
-  const result = spawnSync(process.execPath, [scriptPath, "task", "--json", prompt], {
+  const gate = resolveGateSettings();
+  const args = [scriptPath, "task", "--json", "--model", gate.model.value, "--effort", gate.effort.value, prompt];
+  const result = spawnSync(process.execPath, args, {
     cwd,
     env: childEnv,
     encoding: "utf8",

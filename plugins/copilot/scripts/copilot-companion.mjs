@@ -50,6 +50,7 @@ import {
   runTrackedJob,
   SESSION_ID_ENV
 } from "./lib/tracked-jobs.mjs";
+import { resolveGateSettings, resolveSettings, VALID_REASONING_EFFORTS, writeStoredSettings } from "./lib/settings.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
 import {
   renderPlanResult,
@@ -69,7 +70,6 @@ const PLAN_SCHEMA = path.join(ROOT_DIR, "schemas", "plan-output.schema.json");
 const PLAN_REVIEW_SCHEMA = path.join(ROOT_DIR, "schemas", "plan-review-output.schema.json");
 const DEFAULT_STATUS_WAIT_TIMEOUT_MS = 240000;
 const DEFAULT_STATUS_POLL_INTERVAL_MS = 2000;
-const VALID_REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh"]);
 const MODEL_ALIASES = new Map();
 const STOP_REVIEW_TASK_MARKER = "Run a stop-gate review of the previous Claude turn.";
 
@@ -77,7 +77,7 @@ function printUsage() {
   console.log(
     [
       "Usage:",
-      "  node scripts/copilot-companion.mjs setup [--enable-review-gate|--disable-review-gate] [--json]",
+      "  node scripts/copilot-companion.mjs setup [--enable-review-gate|--disable-review-gate] [--model <m>|--clear-model] [--effort <e>|--clear-effort] [--gate-model <m>|--clear-gate-model] [--gate-effort <e>|--clear-gate-effort] [--json]",
       "  node scripts/copilot-companion.mjs review [--wait|--background] [--base <ref>] [--scope <auto|working-tree|branch>]",
       "  node scripts/copilot-companion.mjs adversarial-review [--wait|--background] [--base <ref>] [--scope <auto|working-tree|branch>] [focus text]",
       "  node scripts/copilot-companion.mjs task [--background] [--write] [--resume-last|--resume|--fresh] [--model <model>] [--effort <low|medium|high|xhigh>] [prompt]",
@@ -189,6 +189,7 @@ function buildSetupReport(cwd, actionsTaken = []) {
   const copilotStatus = getCopilotAvailability(cwd);
   const authStatus = getCopilotLoginStatus(cwd);
   const config = getConfig(workspaceRoot);
+  const settings = resolveSettings();
 
   const nextSteps = [];
   if (!copilotStatus.available) {
@@ -208,6 +209,8 @@ function buildSetupReport(cwd, actionsTaken = []) {
     auth: authStatus,
     sessionRuntime: getSessionRuntimeStatus(),
     reviewGateEnabled: Boolean(config.stopReviewGate),
+    settings,
+    gateSettings: resolveGateSettings(),
     actionsTaken,
     nextSteps
   };
@@ -215,17 +218,60 @@ function buildSetupReport(cwd, actionsTaken = []) {
 
 function handleSetup(argv) {
   const { options } = parseCommandInput(argv, {
-    valueOptions: ["cwd"],
-    booleanOptions: ["json", "enable-review-gate", "disable-review-gate"]
+    valueOptions: ["cwd", "model", "effort", "gate-model", "gate-effort"],
+    booleanOptions: [
+      "json",
+      "enable-review-gate",
+      "disable-review-gate",
+      "clear-model",
+      "clear-effort",
+      "clear-gate-model",
+      "clear-gate-effort"
+    ]
   });
 
   if (options["enable-review-gate"] && options["disable-review-gate"]) {
     throw new Error("Choose either --enable-review-gate or --disable-review-gate.");
   }
+  for (const key of ["model", "effort", "gate-model", "gate-effort"]) {
+    if (options[key] && options[`clear-${key}`]) {
+      throw new Error(`Use --${key} or --clear-${key}, not both.`);
+    }
+  }
 
   const cwd = resolveCommandCwd(options);
   const workspaceRoot = resolveCommandWorkspace(options);
   const actionsTaken = [];
+
+  const settingsPatch = {};
+  if (options.model) {
+    settingsPatch.model = normalizeRequestedModel(options.model);
+  }
+  if (options.effort) {
+    settingsPatch.effort = normalizeReasoningEffort(options.effort);
+  }
+  if (options["clear-model"]) {
+    settingsPatch.model = null;
+  }
+  if (options["clear-effort"]) {
+    settingsPatch.effort = null;
+  }
+  if (options["gate-model"]) {
+    settingsPatch.gateModel = normalizeRequestedModel(options["gate-model"]);
+  }
+  if (options["gate-effort"]) {
+    settingsPatch.gateEffort = normalizeReasoningEffort(options["gate-effort"]);
+  }
+  if (options["clear-gate-model"]) {
+    settingsPatch.gateModel = null;
+  }
+  if (options["clear-gate-effort"]) {
+    settingsPatch.gateEffort = null;
+  }
+  if (Object.keys(settingsPatch).length > 0) {
+    writeStoredSettings(settingsPatch);
+    actionsTaken.push("Updated the stored default model/effort.");
+  }
 
   if (options["enable-review-gate"]) {
     setConfig(workspaceRoot, "stopReviewGate", true);
@@ -321,7 +367,8 @@ async function executeReviewRun(request) {
   const result = await runCopilotTurn(context.repoRoot, {
     prompt,
     model: request.model,
-    effort: request.effort ?? (useStructuredOutput ? "high" : "medium"),
+    effort: request.effort,
+    defaultEffort: useStructuredOutput ? "high" : "medium",
     outputSchema: useStructuredOutput ? readOutputSchema(REVIEW_SCHEMA) : null,
     onProgress: request.onProgress,
     sandbox: "read-only"
@@ -657,8 +704,8 @@ async function handleReviewCommand(argv, config) {
         cwd,
         base: options.base,
         scope: options.scope,
-        model: options.model,
-        effort: options.effort,
+        model: normalizeRequestedModel(options.model),
+        effort: normalizeReasoningEffort(options.effort),
         focusText,
         reviewName: config.reviewName,
         onProgress: progress
@@ -951,7 +998,8 @@ async function executePlanRun(request) {
   const result = await runCopilotTurn(planContext.repoRoot, {
     prompt,
     model: request.model,
-    effort: request.effort ?? "high",
+    effort: request.effort,
+    defaultEffort: "high",
     outputSchema: readOutputSchema(PLAN_SCHEMA),
     onProgress: request.onProgress,
     sandbox: "read-only"
@@ -1004,7 +1052,8 @@ async function executePlanReviewRun(request) {
   const result = await runCopilotTurn(planContext.repoRoot, {
     prompt,
     model: request.model,
-    effort: request.effort ?? "high",
+    effort: request.effort,
+    defaultEffort: "high",
     outputSchema: readOutputSchema(PLAN_REVIEW_SCHEMA),
     onProgress: request.onProgress,
     sandbox: "read-only"

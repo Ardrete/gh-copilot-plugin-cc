@@ -98,6 +98,29 @@ When the review gate is enabled, the plugin uses a `Stop` hook to run a targeted
 > [!WARNING]
 > The review gate costs 1 premium request per stop and can create a long-running Claude/Copilot loop. Only enable it when you plan to actively monitor the session.
 
+#### Choosing the model and effort
+
+Every command that calls Copilot accepts `--model <model>` and `--effort <none|minimal|low|medium|high|xhigh>` for that call. To set a default instead, store it once with `/copilot:setup`:
+
+```bash
+/copilot:setup --model gemini-4-carbon --effort medium   # default for every command
+/copilot:setup --gate-model auto --gate-effort low       # default for the review gate only
+/copilot:setup --clear-model --clear-effort --clear-gate-model --clear-gate-effort
+```
+
+For each call, the first value found wins:
+
+| | Model | Effort |
+|---|---|---|
+| 1 | `--model` flag | `--effort` flag |
+| 2 | `COPILOT_MODEL` env var | `COPILOT_EFFORT` env var |
+| 3 | stored default (`--model`) | stored default (`--effort`) |
+| 4 | `auto` | the command's own default (`medium` for review; `high` for adversarial review, plan, and plan reviews), else Copilot's |
+
+The review gate takes `COPILOT_GATE_MODEL` / `COPILOT_GATE_EFFORT`, then the stored `--gate-model` / `--gate-effort`. If neither is set, the gate uses the general model and effort `low`, so a slow default effort does not slow down every stop.
+
+Stored defaults are global (not per repo) and live in `settings.json` in the plugin data directory. `/copilot:setup` shows the values in use and where each came from. An invalid effort from an env var or the stored file is ignored with a warning; an invalid flag value is an error.
+
 ### `/copilot:review`
 
 Runs a native Copilot review on your current work. Copilot's built-in review agent automatically detects uncommitted changes, staged changes, and recent commits.
@@ -110,7 +133,7 @@ Use it when you want:
 - a review of your current uncommitted changes
 - a review of your branch compared to a base branch like `main`
 
-Use `--base <ref>` for branch review. It also supports `--wait` and `--background`. It is not steerable and does not take custom focus text. Use [`/copilot:adversarial-review`](#copilotadversarial-review) when you want to challenge a specific decision or risk area.
+Use `--base <ref>` for branch review. It also supports `--wait`, `--background`, `--model`, and `--effort`. It is not steerable and does not take custom focus text. Use [`/copilot:adversarial-review`](#copilotadversarial-review) when you want to challenge a specific decision or risk area.
 
 Examples:
 
@@ -129,7 +152,7 @@ Runs a **steerable** review that questions the chosen implementation and design.
 It can be used to pressure-test assumptions, tradeoffs, failure modes, and whether a different approach would have been safer or simpler.
 
 It uses the same review target selection as `/copilot:review`, including `--base <ref>` for branch review.
-It also supports `--wait` and `--background`. Unlike `/copilot:review`, it can take extra focus text after the flags.
+It also supports `--wait`, `--background`, `--model`, and `--effort`. Unlike `/copilot:review`, it can take extra focus text after the flags.
 
 Use it when you want:
 
@@ -181,7 +204,7 @@ Ask Copilot to redesign the database connection to be more resilient.
 
 **Notes:**
 
-- if you do not pass `--effort`, Copilot uses its default
+- if you do not pass `--effort`, the default comes from [Choosing the model and effort](#choosing-the-model-and-effort)
 - follow-up rescue requests can continue the latest Copilot session in the repo
 
 ### `/copilot:ask`
@@ -344,7 +367,7 @@ Then check in with:
 ## Architecture
 
 ```
-copilot -p "<prompt>" --silent --no-ask-user --model gpt-5.4 --output-format json
+copilot -p "<prompt>" --silent --no-ask-user --model auto --output-format json
 ```
 
 No daemon, no WebSocket, no IPC. Each command spawns one `copilot` CLI process, parses JSONL output, and returns. Background jobs are managed via state files in `~/.claude/plugins/data/copilot/`.
@@ -354,10 +377,10 @@ No daemon, no WebSocket, no IPC. Each command spawns one `copilot` CLI process, 
 | `-p` | Non-interactive prompt mode |
 | `--silent` | Suppress stats output |
 | `--no-ask-user` | No interactive prompts |
-| `--model gpt-5.4` | Model selection |
+| `--model auto` | Model selection (see [Choosing the model and effort](#choosing-the-model-and-effort)) |
 | `--output-format json` | JSONL event stream |
 | `--allow-all-tools` | Write-capable tasks |
-| `--effort <level>` | Reasoning effort (low/medium/high/xhigh) |
+| `--effort <level>` | Reasoning effort (none/minimal/low/medium/high/xhigh) |
 | `--resume=<id>` | Continue a previous session |
 | `--autopilot` | Self-continue for multi-step tasks |
 

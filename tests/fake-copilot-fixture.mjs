@@ -25,12 +25,13 @@ export function installFakeCopilot(binDir, behavior = "review-ok") {
   const configDir = path.join(binDir, "fake-copilot-home", ".copilot");
   fs.mkdirSync(configDir, { recursive: true });
 
-  // Write a fake auth config that getCopilotLoginStatus will find
+  // Write a fake auth config that getCopilotLoginStatus will find.
+  // The real file starts with `//` comment lines, so the fake does too.
   fs.writeFileSync(
     path.join(configDir, "config.json"),
-    JSON.stringify({
+    "// User settings belong in settings.json.\n" + JSON.stringify({
       copilot_tokens: { "github.com": "fake-token" },
-      logged_in_users: [{ login: "test-user" }]
+      loggedInUsers: [{ login: "test-user" }]
     }),
     "utf8"
   );
@@ -102,6 +103,14 @@ switch (BEHAVIOR) {
     jsonl({ type: "result", data: { sessionId: "fake-sess-task-001" } });
     break;
 
+  case "autopilot-task":
+    // Autopilot: message text is empty, the answer is in the task_complete call.
+    jsonl({ type: "session.start", data: { sessionId: "fake-sess-autopilot-001" } });
+    jsonl({ type: "assistant.message", data: { content: "", toolRequests: [{ name: "bash", arguments: { command: "git diff" } }] } });
+    jsonl({ type: "assistant.message", data: { content: "", toolRequests: [{ name: "task_complete", arguments: { summary: "ALLOW: no repository changes." } }] } });
+    jsonl({ type: "result", data: { sessionId: "fake-sess-autopilot-001" } });
+    break;
+
   case "auth-fail":
     process.stderr.write("Error: not authenticated. Run copilot login.\\n");
     process.exit(1);
@@ -162,10 +171,14 @@ switch (BEHAVIOR) {
  */
 export function buildEnv(binDir) {
   const fakeHome = path.join(binDir, "fake-copilot-home");
-  return {
+  const env = {
     ...process.env,
     PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
     HOME: fakeHome,
-    USERPROFILE: fakeHome
+    USERPROFILE: fakeHome,
+    CLAUDE_PLUGIN_DATA: path.join(binDir, "plugin-data")
   };
+  delete env.COPILOT_MODEL;
+  delete env.COPILOT_EFFORT;
+  return env;
 }
