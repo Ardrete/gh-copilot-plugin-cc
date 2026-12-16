@@ -26,13 +26,13 @@ Each slash command costs at most 1 Copilot premium request. Status, result, canc
 Add the marketplace in Claude Code:
 
 ```bash
-/plugin marketplace add mvpasarel/gh-copilot-plugin-cc
+/plugin marketplace add Ardrete/gh-copilot-plugin-cc
 ```
 
 Install the plugin:
 
 ```bash
-/plugin install copilot@mvpasarel-copilot
+/plugin install copilot@ardrete-copilot
 ```
 
 Reload plugins:
@@ -73,7 +73,7 @@ One simple first run is:
 ## Update
 
 ```bash
-claude plugin update copilot@mvpasarel-copilot
+claude plugin update copilot@ardrete-copilot
 ```
 
 Then restart Claude Code to apply.
