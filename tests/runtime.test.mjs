@@ -108,6 +108,21 @@ test("task returns the task_complete summary when autopilot leaves the message t
   assert.match(JSON.parse(result.stdout).rawOutput, /^ALLOW: no repository changes\.$/);
 });
 
+test("task prefers the message text over a generic task_complete summary", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCopilot(binDir, "autopilot-task-text");
+  initGitRepo(repo);
+
+  const result = run("node", [SCRIPT, "task", "--json", "stop gate prompt"], {
+    cwd: repo,
+    env: buildEnv(binDir)
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(JSON.parse(result.stdout).rawOutput, /^ALLOW: no repository changes\.$/);
+});
+
 // Runs a Copilot command and returns the --model / --effort the fake CLI received.
 function settingsHarness() {
   const repo = makeTempDir();
@@ -158,11 +173,20 @@ test("model and effort resolve flag > env > stored default > built-in", () => {
 test("a stored default overrides a command's built-in effort, and clearing restores it", () => {
   const h = settingsHarness();
 
+  h.setup(["--model", "stored-m"]);
   assert.equal(h.call("review").effort, "medium");
   h.setup(["--effort", "xhigh"]);
   assert.equal(h.call("review").effort, "xhigh");
   h.setup(["--clear-effort"]);
   assert.equal(h.call("review").effort, "medium");
+});
+
+test("the auto model gets no built-in default effort, since Copilot rejects it, but an explicit one is kept", () => {
+  const h = settingsHarness();
+
+  assert.equal(h.call("review").effort, null);
+  assert.equal(h.call("review", ["--effort", "high"]).effort, "high");
+  assert.equal(JSON.parse(h.setup([]).stdout).gateSettings.effort.value, null);
 });
 
 test("an invalid effort from env is ignored with a warning, and from setup or a flag is rejected", () => {

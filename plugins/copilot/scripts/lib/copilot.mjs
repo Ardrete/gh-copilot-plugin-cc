@@ -188,8 +188,10 @@ function parseJsonlLine(line) {
 }
 
 /**
- * In `--autopilot` runs the answer travels in the `task_complete` tool call's
- * `summary`; the assistant message text is empty.
+ * In `--autopilot` runs the run ends with a `task_complete` tool call. Depending on the
+ * model, the answer is either the text of that same assistant message (the summary is then
+ * only a generic wrap-up such as "Stop-gate review completed.") or, when the text is empty,
+ * the summary itself.
  */
 function taskCompleteSummary(toolRequests) {
   for (const request of toolRequests ?? []) {
@@ -223,7 +225,7 @@ export function parseCopilotJsonlOutput(stdout) {
   const reasoningSummary = [];
   const toolExecutions = [];
   let lastAssistantContent = "";
-  let completionSummary = "";
+  let completionMessage = "";
 
   for (const line of lines) {
     const event = parseJsonlLine(line);
@@ -237,7 +239,10 @@ export function parseCopilotJsonlOutput(stdout) {
         if (content) {
           lastAssistantContent = content;
         }
-        completionSummary = taskCompleteSummary(event.data?.toolRequests) || completionSummary;
+        const hasTaskComplete = (event.data?.toolRequests ?? []).some((r) => r?.name === "task_complete");
+        if (hasTaskComplete) {
+          completionMessage = String(content).trim() || taskCompleteSummary(event.data.toolRequests) || completionMessage;
+        }
         break;
       }
       case EVENT_ASSISTANT_MESSAGE_DELTA:
@@ -258,7 +263,7 @@ export function parseCopilotJsonlOutput(stdout) {
     }
   }
 
-  finalMessage = completionSummary || lastAssistantContent;
+  finalMessage = completionMessage || lastAssistantContent;
 
   return {
     finalMessage,

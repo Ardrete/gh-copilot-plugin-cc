@@ -111,6 +111,13 @@ switch (BEHAVIOR) {
     jsonl({ type: "result", data: { sessionId: "fake-sess-autopilot-001" } });
     break;
 
+  case "autopilot-task-text":
+    // Real gemini/gpt runs: the answer is the message text; task_complete carries a generic summary.
+    jsonl({ type: "session.start", data: { sessionId: "fake-sess-autopilot-002" } });
+    jsonl({ type: "assistant.message", data: { content: "ALLOW: no repository changes.", toolRequests: [{ name: "task_complete", arguments: { summary: "Stop-gate review completed." } }] } });
+    jsonl({ type: "result", data: { sessionId: "fake-sess-autopilot-002" } });
+    break;
+
   case "auth-fail":
     process.stderr.write("Error: not authenticated. Run copilot login.\\n");
     process.exit(1);

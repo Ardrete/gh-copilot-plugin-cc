@@ -189,7 +189,7 @@ export function renderSetupReport(report) {
     `- model: ${report.settings.model.value} (${report.settings.model.source})`,
     `- effort: ${report.settings.effort.value ?? "per-command default"} (${report.settings.effort.source})`,
     `- review gate model: ${report.gateSettings.model.value} (${report.gateSettings.model.source})`,
-    `- review gate effort: ${report.gateSettings.effort.value} (${report.gateSettings.effort.source})`,
+    `- review gate effort: ${report.gateSettings.effort.value ?? "none sent"} (${report.gateSettings.effort.source})`,
     ""
   ];
 

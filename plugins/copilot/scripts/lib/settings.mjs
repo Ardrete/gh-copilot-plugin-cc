@@ -63,6 +63,14 @@ function validEffort(value, origin) {
   return effort;
 }
 
+// Copilot rejects any --effort for the "auto" model ("does not support reasoning effort
+// configuration"), so a built-in default must not be sent with it. An effort the user chose
+// explicitly (flag, env, stored) is still sent and fails loudly.
+function dropDefaultEffortForAuto(model, effort) {
+  const isDefault = effort.source === "command default" || effort.source === "gate default";
+  return model.value === "auto" && isDefault ? { value: null, source: "Copilot default (auto ignores effort)" } : effort;
+}
+
 const first = (candidates, fallback) => candidates.find(([value]) => value) ?? fallback;
 
 /**
@@ -89,10 +97,8 @@ export function resolveSettings({ flagModel, flagEffort, defaultEffort = null } 
     [null, "Copilot default"]
   );
 
-  return {
-    model: { value: modelValue, source: modelSource },
-    effort: { value: effortValue, source: effortSource }
-  };
+  const model = { value: modelValue, source: modelSource };
+  return { model, effort: dropDefaultEffortForAuto(model, { value: effortValue, source: effortSource }) };
 }
 
 /** Model and effort for the stop-time review gate; same shape as resolveSettings. */
@@ -115,8 +121,6 @@ export function resolveGateSettings() {
     [GATE_DEFAULT_EFFORT, "gate default"]
   );
 
-  return {
-    model: { value: modelValue, source: modelSource },
-    effort: { value: effortValue, source: effortSource }
-  };
+  const model = { value: modelValue, source: modelSource };
+  return { model, effort: dropDefaultEffortForAuto(model, { value: effortValue, source: effortSource }) };
 }
