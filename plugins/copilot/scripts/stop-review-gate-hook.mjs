@@ -77,12 +77,13 @@ function parseStopReviewOutput(rawOutput) {
     };
   }
 
-  const firstLine = text.split(/\r?\n/, 1)[0].trim();
-  if (firstLine.startsWith("ALLOW:")) {
+  // The verdict is normally the first line, but autopilot runs can put narration before it.
+  const verdictLine = text.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(ALLOW|BLOCK):/.test(line)) ?? "";
+  if (verdictLine.startsWith("ALLOW:")) {
     return { ok: true, reason: null };
   }
-  if (firstLine.startsWith("BLOCK:")) {
-    const reason = firstLine.slice("BLOCK:".length).trim() || text;
+  if (verdictLine.startsWith("BLOCK:")) {
+    const reason = verdictLine.slice("BLOCK:".length).trim() || text;
     return {
       ok: false,
       reason: `Copilot stop-time review found issues that still need fixes before ending the session: ${reason}`
@@ -104,7 +105,15 @@ function runStopReview(cwd, input = {}) {
     ...(input.session_id ? { [SESSION_ID_ENV]: input.session_id } : {})
   };
   const gate = resolveGateSettings();
-  const args = [scriptPath, "task", "--json", "--model", gate.model.value, "--effort", gate.effort.value, prompt];
+  const args = [
+    scriptPath,
+    "task",
+    "--json",
+    "--model",
+    gate.model.value,
+    ...(gate.effort.value ? ["--effort", gate.effort.value] : []),
+    prompt
+  ];
   const result = spawnSync(process.execPath, args, {
     cwd,
     env: childEnv,

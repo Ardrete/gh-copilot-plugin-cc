@@ -123,6 +123,22 @@ test("task prefers the message text over a generic task_complete summary", () =>
   assert.match(JSON.parse(result.stdout).rawOutput, /^ALLOW: no repository changes\.$/);
 });
 
+test("the stop gate finds the ALLOW verdict even after a narration message", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCopilot(binDir, "autopilot-narration");
+  initGitRepo(repo);
+  const env = buildEnv(binDir);
+
+  const task = run("node", [SCRIPT, "task", "--json", "stop gate prompt"], { cwd: repo, env });
+  assert.match(JSON.parse(task.stdout).rawOutput, /I will look at the diff first\.\n\nALLOW: no repository changes\./);
+
+  assert.equal(run("node", [SCRIPT, "setup", "--enable-review-gate", "--json"], { cwd: repo, env }).status, 0);
+  const stop = run("node", [STOP_HOOK], { cwd: repo, env, input: JSON.stringify({ cwd: repo }) });
+  assert.equal(stop.status, 0, stop.stderr);
+  assert.equal(stop.stdout, "", "narration before ALLOW must not block the stop");
+});
+
 // Runs a Copilot command and returns the --model / --effort the fake CLI received.
 function settingsHarness() {
   const repo = makeTempDir();

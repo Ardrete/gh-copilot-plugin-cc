@@ -118,6 +118,14 @@ switch (BEHAVIOR) {
     jsonl({ type: "result", data: { sessionId: "fake-sess-autopilot-002" } });
     break;
 
+  case "autopilot-narration":
+    // The answer arrives after a narration message, in the task_complete summary.
+    jsonl({ type: "session.start", data: { sessionId: "fake-sess-autopilot-003" } });
+    jsonl({ type: "assistant.message", data: { content: "I will look at the diff first.", toolRequests: [{ name: "bash", arguments: { command: "git diff" } }] } });
+    jsonl({ type: "assistant.message", data: { content: "", toolRequests: [{ name: "task_complete", arguments: { summary: "ALLOW: no repository changes." } }] } });
+    jsonl({ type: "result", data: { sessionId: "fake-sess-autopilot-003" } });
+    break;
+
   case "auth-fail":
     process.stderr.write("Error: not authenticated. Run copilot login.\\n");
     process.exit(1);

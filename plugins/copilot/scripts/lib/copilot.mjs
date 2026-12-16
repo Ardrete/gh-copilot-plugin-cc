@@ -263,7 +263,9 @@ export function parseCopilotJsonlOutput(stdout) {
     }
   }
 
-  finalMessage = completionMessage || lastAssistantContent;
+  // The last text message and the completion message can both hold the answer (one is often
+  // narration, the other a generic wrap-up), and nothing tells them apart, so keep both.
+  finalMessage = [...new Set([lastAssistantContent.trim(), completionMessage].filter(Boolean))].join("\n\n");
 
   return {
     finalMessage,
